@@ -1,0 +1,356 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Savitri Digital Library — Live Cloud & Seat Management</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome & Lucide Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Firebase Compat SDK for Real-Time Cloud Sync -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+
+
+        /* Smooth Blinking Animation for Fee Due (2 days before due date & overdue) */
+        @keyframes feeDueBlink {
+            0%, 100% {
+                background-color: #fef2f2;
+                border-color: #ef4444;
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+            }
+            50% {
+                background-color: #fef08a;
+                border-color: #d97706;
+                box-shadow: 0 0 16px 4px rgba(245, 158, 11, 0.65);
+            }
+        }
+
+
+        @keyframes badgeBlink {
+            0%, 100% {
+                background-color: #dc2626;
+                color: #ffffff;
+                transform: scale(1);
+            }
+            50% {
+                background-color: #f59e0b;
+                color: #0f172a;
+                transform: scale(1.03);
+            }
+        }
+
+
+        .blink-seat-card {
+            animation: feeDueBlink 1.3s infinite ease-in-out;
+            border-width: 2.5px !important;
+        }
+
+
+        .blink-shift-pill {
+            animation: badgeBlink 1.3s infinite ease-in-out;
+            font-weight: 700 !important;
+        }
+
+
+        .seat-card {
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }
+        .seat-card:hover {
+            transform: translateY(-2px);
+        }
+
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+
+    <!-- Top Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+                
+                <!-- Brand, Library Title & Live Cloud Sync Pill -->
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="bg-indigo-600 text-white p-2.5 rounded-xl shadow-md shrink-0">
+                            <i class="fa-solid fa-book-open-reader text-xl"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h1 id="libraryTitleDisplay" class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
+                                    Savitri Digital Library — Seat & Shift Management
+                                </h1>
+                                <button onclick="requireAdmin(() => openTitleModal())" title="Library ka naam badlein" class="text-slate-400 hover:text-indigo-600 p-1 rounded-lg transition">
+                                    <i class="fa-solid fa-pen-to-square text-sm"></i>
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                                <p class="text-[11px] sm:text-xs text-slate-500 font-medium">
+                                    Main Hall (36×4) + Office (6×2) &bull; Master Register
+                                </p>
+                                <!-- Live Cloud Sync Status Badge -->
+                                <button onclick="openCloudSyncModal()" id="cloudStatusPill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 transition">
+                                    <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                                    <span id="cloudStatusText">Offline Local Mode</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+
+                    <!-- Mobile Quick Bell & Lock -->
+                    <div class="flex xl:hidden items-center gap-1.5 shrink-0">
+                        <button onclick="toggleAdminLock()" id="mobileLockBtn" class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 transition" title="Admin Lock/Unlock">
+                            <i id="mobileLockIcon" class="fa-solid fa-lock text-base"></i>
+                        </button>
+                        <button onclick="openAlertsDrawer()" class="relative p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 hover:bg-amber-100 transition">
+                            <i class="fa-solid fa-bell text-base"></i>
+                            <span id="mobileAlertBadge" class="hidden absolute -top-1.5 -right-1.5 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow">0</span>
+                        </button>
+                    </div>
+                </div>
+
+
+                <!-- Right Controls: Admin PIN Lock, Cloud Sync, Fee Alerts, All Admissions, Backup & Restore -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Admin Lock / Unlock Button -->
+                    <button onclick="toggleAdminLock()" id="desktopLockBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-50 border border-rose-300 text-rose-800 hover:bg-rose-100 transition shadow-sm">
+                        <i id="desktopLockIcon" class="fa-solid fa-lock text-rose-600"></i>
+                        <span id="desktopLockLabel">Locked (View Only)</span>
+                    </button>
+
+
+                    <!-- Change PIN Gear Button (Visible when unlocked) -->
+                    <button onclick="openChangePinModal()" id="changePinBtn" class="hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-slate-800 text-yellow-300 hover:bg-slate-700 transition shadow-sm" title="4-Digit Admin PIN Badlein">
+                        <i class="fa-solid fa-key"></i>
+                        <span>PIN</span>
+                    </button>
+
+
+                    <!-- Cloud Sync Setup Button -->
+                    <button onclick="openCloudSyncModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 border border-sky-300 text-sky-900 hover:bg-sky-100 transition shadow-sm">
+                        <i class="fa-solid fa-cloud text-sky-600"></i>
+                        <span>Live Sync</span>
+                    </button>
+
+
+                    <!-- Fee Alerts Button -->
+                    <button onclick="openAlertsDrawer()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 transition shadow-sm">
+                        <i class="fa-solid fa-bell text-red-600"></i>
+                        <span>Fee Alerts</span>
+                        <span id="desktopAlertBadge" class="bg-red-600 text-white text-xs font-extrabold px-2 py-0.5 rounded-full">0</span>
+                    </button>
+
+
+                    <!-- All Admissions Master Register -->
+                    <button onclick="openMasterRegisterModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-800 hover:bg-indigo-100 transition shadow-sm">
+                        <i class="fa-solid fa-address-book text-indigo-600"></i>
+                        <span>All Admissions</span>
+                        <span id="headerTotalAdmBadge" class="bg-indigo-600 text-white text-xs font-extrabold px-2 py-0.5 rounded-full">0</span>
+                    </button>
+
+
+                    <!-- Backup & Restore -->
+                    <button onclick="exportBackup()" class="inline-flex items-center gap-1.5 px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition">
+                        <i class="fa-solid fa-download text-indigo-600"></i>
+                        <span>Backup</span>
+                    </button>
+
+
+                    <label onclick="return checkAdminBeforeRestore(event)" class="inline-flex items-center gap-1.5 px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer">
+                        <i class="fa-solid fa-upload text-emerald-600"></i>
+                        <span>Restore</span>
+                        <input type="file" id="restoreInput" accept=".json" class="hidden" onchange="importBackup(event)">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </header>
+
+
+    <!-- Viewer Mode Info Strip (Shown when Admin PIN is Locked) -->
+    <div id="viewerModeStrip" class="bg-slate-800 text-slate-200 border-b border-slate-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-shield-halved text-amber-400"></i>
+                <span><strong>Viewer Mode Active:</strong> Koi bhi seat khali ya edit karne ke liye pehle 4-Digit Admin PIN se unlock karein (Default PIN: <code class="bg-slate-700 px-1.5 py-0.5 rounded text-yellow-300 font-bold">1234</code>).</span>
+            </div>
+            <button onclick="openPinUnlockModal()" class="px-3 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold rounded-lg text-xs transition shrink-0">
+                <i class="fa-solid fa-unlock-keyhole mr-1"></i> Admin Unlock Karein
+            </button>
+        </div>
+    </div>
+
+
+    <!-- Live Urgent Alert Banner -->
+    <div id="urgentAlertBanner" class="hidden bg-gradient-to-r from-red-600 via-amber-600 to-red-600 text-white shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs sm:text-sm">
+            <div class="flex items-center gap-2 font-semibold">
+                <i class="fa-solid fa-triangle-exclamation animate-bounce text-yellow-200 text-base"></i>
+                <span id="urgentBannerText">Alert: Students ki monthly fee due hone wali hai!</span>
+            </div>
+            <button onclick="openAlertsDrawer()" class="bg-white text-red-700 hover:bg-yellow-50 px-3 py-1 rounded-lg font-bold text-xs shadow transition shrink-0">
+                List Dekhein & Fee Jama Karein &rarr;
+            </button>
+        </div>
+    </div>
+
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+
+
+        <!-- PROMINENT HOME PAGE MONTHLY COLLECTION BANNER CARD -->
+        <div class="bg-gradient-to-r from-emerald-900 via-teal-800 to-slate-900 rounded-3xl p-4 sm:p-5 text-white shadow-lg border border-emerald-700/50">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="flex items-start sm:items-center gap-3.5">
+                    <div class="h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-indian-rupee-sign text-2xl sm:text-3xl text-emerald-300"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-emerald-300">
+                                Is Mahine Total Fee Jama (Monthly Collection)
+                            </span>
+                            <span id="collectionMonthBadge" class="px-2.5 py-0.5 rounded-full bg-white/15 text-white text-[11px] font-bold">
+                                Nov 2026
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-baseline gap-3 mt-1">
+                            <p id="monthlyCollectionTotalDisplay" class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
+                                ₹0
+                            </p>
+                            <p id="monthlyCollectionCountDisplay" class="text-xs sm:text-sm text-emerald-200 font-semibold">
+                                (0 payments jama hue)
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- Month Selector & View Full Ledger Button -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <div class="flex items-center gap-2 bg-white/10 border border-white/20 px-3 py-2 rounded-xl">
+                        <label for="collectionMonthSelect" class="text-xs font-bold text-emerald-200 whitespace-nowrap">
+                            <i class="fa-solid fa-calendar-days mr-1"></i>Mahina Chunein:
+                        </label>
+                        <select id="collectionMonthSelect" onchange="renderDashboard()"
+                            class="bg-slate-900 text-white text-xs sm:text-sm font-bold px-2.5 py-1 rounded-lg border border-emerald-500/40 focus:outline-none">
+                        </select>
+                    </div>
+
+
+                    <button onclick="openMonthlyLedgerModal()"
+                        class="px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs sm:text-sm rounded-xl shadow transition flex items-center gap-2">
+                        <i class="fa-solid fa-receipt"></i>
+                        <span>Poora Hisaab & Receipt</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Top 5 Summary Metrics -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-bold text-slate-500 uppercase">Total Shift Slots</p>
+                    <p id="statTotalSlots" class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">156</p>
+                    <p class="text-[10px] text-slate-400">144 Hall + 12 Office</p>
+                </div>
+                <div class="h-10 w-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                    <i class="fa-solid fa-layer-group"></i>
+                </div>
+            </div>
+
+
+            <div class="bg-emerald-50/80 p-3.5 rounded-2xl border border-emerald-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-bold text-emerald-700 uppercase">Available (Green)</p>
+                    <p id="statVacantSlots" class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-0.5">0</p>
+                    <p class="text-[10px] text-emerald-600/80">Khali Shift Slots</p>
+                </div>
+                <div class="h-10 w-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-check-circle"></i>
+                </div>
+            </div>
+
+
+            <div class="bg-rose-50/80 p-3.5 rounded-2xl border border-rose-200 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-bold text-rose-700 uppercase">Occupied (Red)</p>
+                    <p id="statOccupiedSlots" class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-0.5">0</p>
+                    <p class="text-[10px] text-rose-600/80">Active Students</p>
+                </div>
+                <div class="h-10 w-10 rounded-xl bg-rose-500 text-white flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-user-check"></i>
+                </div>
+            </div>
+
+
+            <div onclick="openAlertsDrawer()" class="cursor-pointer bg-amber-50/90 hover:bg-amber-100 p-3.5 rounded-2xl border border-amber-300 shadow-sm flex items-center justify-between transition">
+                <div>
+                    <p class="text-[11px] font-bold text-amber-800 uppercase">Fee Due Alerts</p>
+                    <p id="statDueSlots" class="text-xl sm:text-2xl font-extrabold text-red-600 mt-0.5">0</p>
+                    <p class="text-[10px] text-amber-700 font-semibold">2 din pehle se blink</p>
+                </div>
+                <div class="h-10 w-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-bell"></i>
+                </div>
+            </div>
+
+
+            <div onclick="openMasterRegisterModal()" class="cursor-pointer col-span-2 sm:col-span-1 bg-indigo-50/90 hover:bg-indigo-100 p-3.5 rounded-2xl border border-indigo-200 shadow-sm flex items-center justify-between transition">
+                <div>
+                    <p class="text-[11px] font-bold text-indigo-800 uppercase">All-Time Admissions</p>
+                    <p id="statAllTimeAdmissions" class="text-xl sm:text-2xl font-extrabold text-indigo-700 mt-0.5">0</p>
+                    <p class="text-[10px] text-indigo-600 font-semibold">Master Register (#1..)</p>
+                </div>
+                <div class="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Section Switcher Tabs + Search & Filter Bar -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl self-start">
+                    <button onclick="switchSection('all')" id="tab-all" class="sec-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition">
+                        All (42 Seats)
+                    </button>
+                    <button onclick="switchSection('hall')" id="tab-hall" class="sec-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">
+                        Main Hall (36 Seats &bull; 4 Shifts)
+                    </button>
+                    <button onclick="switchSection('office')" id="tab-office" class="sec-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition">
+                        Office Room (6 Seats &bull; 2 Shifts)
+                    </button>
+                </div>
+
+
+                <!-- Legend -->
+                <div class="flex flex-wrap items-center gap-3 t
